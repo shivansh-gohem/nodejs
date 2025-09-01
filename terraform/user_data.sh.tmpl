@@ -6,13 +6,19 @@ dnf update -y
 dnf install -y docker
 systemctl enable --now docker
 
+echo "==> Installing Docker Compose v2"
+curl -SL https://github.com/docker/compose/releases/download/v2.39.2/docker-compose-linux-x86_64 -o /usr/local/bin/docker-compose
+chmod +x /usr/local/bin/docker-compose
+ln -s /usr/local/bin/docker-compose /usr/bin/docker-compose
+
 echo "==> Writing Node.js app files"
 mkdir -p /opt/app
+
 cat > /opt/app/server.js <<'JS'
 const express = require('express');
 const os = require('os');
 const app = express();
-const port = process.env.PORT || 3000;
+const port = process.env.PORT || ${port};
 
 app.get('/', (req, res) => {
   res.send({
@@ -46,14 +52,24 @@ WORKDIR /usr/src/app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY . .
-EXPOSE 3000
+EXPOSE ${port}
 CMD ["npm", "start"]
 DOCKER
 
-echo "==> Building and running Docker image"
+echo "==> Writing docker-compose.yml"
+cat > /opt/app/docker-compose.yml <<'YML'
+version: "3.9"
+services:
+  ${app_name}:
+    build: .
+    container_name: ${app_name}
+    restart: unless-stopped
+    ports:
+      - "80:${port}"
+YML
+
+echo "==> Building and running with Docker Compose"
 cd /opt/app
-/usr/bin/docker build -t ${app_name}:1.0 .
-/usr/bin/docker rm -f ${app_name} 2>/dev/null || true
-/usr/bin/docker run -d --restart unless-stopped --name ${app_name} -p 80:3000 ${app_name}:1.0
+/usr/local/bin/docker-compose up -d --build
 
 echo "==> Completed provisioning"
